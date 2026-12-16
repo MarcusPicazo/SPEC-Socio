@@ -451,23 +451,57 @@ Ejemplos: Carlos · 150
    `payload` con el texto del botón como ejemplo. El código manda un `payload` propio
    (`confirm:<id>`) al enviar la plantilla. Hay que confirmarlo con un toque real a
    *Confirmar cita* fuera de la ventana de 24 h.
-3. **Datos estructurados de Vapi.** `analysisPlan` está *deprecated*; el reemplazo son los
-   *structured outputs* (`artifactPlan.structuredOutputIds`). Migrar es una tarea
-   aparte: hay que crear el *structured output* en Vapi y leer
-   `artifact.structuredOutputs`.
-4. **Cobro de minutos extra ($0.25 USD por minuto).** Hoy solo se cuentan y se le avisan
-   al dueño; todavía no se cobran. La propuesta para la siguiente tarea: un segundo precio
-   medido en la misma suscripción, por escalones (de 0 a 500 minutos a $0, del 501 en adelante a $0.25), y un evento de uso
-   por llamada con el ID de la llamada para que no se cobre doble.
+3. ✅ **Datos estructurados de Vapi (resuelto 16 dic 2026).** Ver §10.2.
+4. ✅ **Cobro de minutos extra (resuelto 16 dic 2026).** Ver §10.1.
 5. **Despliegue parcial.** Si una de las 10 funciones falla al desplegarse, las anteriores
    ya quedaron arriba. El workflow corre pruebas y `deno check` antes, para que eso sea
    muy raro.
-6. **La transferencia de emergencias marca al `owner_whatsapp`.** Si algún dueño usa
-   WhatsApp en otro número, hace falta un campo aparte.
+6. ✅ **Número aparte para emergencias (resuelto 16 dic 2026).** Ver §10.3.
 7. **Lint:** 6 avisos cosméticos de `react-refresh`.
-8. **Avisos de minutos que fallan por WhatsApp no se reintentan.** El aviso del 80 % o del
-   100 % se marca como enviado antes de mandarlo, para que nunca llegue doble. Si WhatsApp
-   falla (por ejemplo, la plantilla todavía no está aprobada), queda en `events` con
-   `whatsapp_sent: false` y se ve en la ficha del negocio en `/admin`.
+8. ✅ **Avisos de minutos que fallan (resuelto 16 dic 2026).** Se reintenta una vez al
+   momento; si vuelve a fallar, el aviso se libera y sale en la siguiente llamada. En
+   `/admin` aparece como "No salió el aviso de minutos".
 9. **Confirmación cuando el operador termina la prueba.** Se manda como texto libre. Si la
    ventana de 24 h está cerrada no llega, y `/admin` te avisa para que le escribas tú.
+
+## 10. Lo que se agregó el 16 dic 2026 y qué tienes que hacer tú
+
+### 10.1 Cobro de minutos extra ($0.25 USD por minuto arriba de 500) 🤖
+
+- Después de cada llamada de un mes pagado, se mandan a Stripe solo los minutos extra
+  nuevos (redondeo del ciclo completo, igual que antes). El contador
+  `usage_periods.overage_reported_minutes` y el `identifier` de cada evento evitan el
+  cobro doble. Si Stripe falla, se reintenta en la siguiente llamada y queda en `events`.
+- **Qué haces tú:** corre otra vez **Actions → Configurar Stripe**. Ahora imprime dos
+  valores: `STRIPE_PRICE_ID` y `STRIPE_OVERAGE_PRICE_ID`. Guarda el segundo como secreto
+  en GitHub y vuelve a correr **Desplegar Supabase**. Los links de pago nuevos ya
+  incluyen el precio de minutos extra.
+
+### 10.2 Extracción de datos de Vapi con *structured outputs* 🤖
+
+- La extracción ahora corre con Claude Haiku (el mismo modelo de antes, no el GPT-4.1 que
+  Vapi usa por defecto), así que el costo por llamada no sube.
+- Si Vapi manda el reporte antes de terminar la extracción, `voice-webhook` consulta la
+  llamada una vez para recogerla. Mientras no configures el secreto, todo sigue con el
+  `analysisPlan` viejo.
+- **Qué haces tú:** corre **Actions → Configurar Vapi (extracción)**, guarda
+  `VAPI_STRUCTURED_OUTPUT_ID` como secreto, corre **Desplegar Supabase** y presiona
+  **Reactivar línea** en cada negocio de `/admin`.
+
+### 10.3 Número aparte para emergencias 👆
+
+- En **Editar negocio → Teléfono y emergencias** hay un campo nuevo. Si lo dejas vacío,
+  se transfiere al WhatsApp del dueño, como antes. Si lo cambias, presiona **Reactivar
+  línea** para que Vapi use el número nuevo.
+
+### 10.4 Guía de desvío para el dueño 👆
+
+- Página pública `/desvio?n=+1...` con los códigos de AT&T, T-Mobile y Verizon ya armados
+  con el número de Socio del negocio, y botones para marcarlos desde el celular. El link
+  aparece en la ficha del negocio en `/admin` (tarjeta "Línea de voz").
+
+### 10.5 Migraciones nuevas
+
+`20261216000018_emergency_transfer_number.sql` y `20261216000019_overage_billing.sql`.
+Se aplican solas al correr **Desplegar Supabase**.
+

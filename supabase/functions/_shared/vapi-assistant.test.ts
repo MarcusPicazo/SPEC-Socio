@@ -2,6 +2,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1'
 import type { Business } from './types.ts'
 import {
   buildAssistantPayload,
+  buildStructuredOutputDefinition,
   buildFirstMessage,
   DEFAULT_ASSISTANT_MODEL,
   DEFAULT_VOICE_ID,
@@ -94,4 +95,22 @@ Deno.test('transfers emergencies to the dedicated number when set, else to the o
   }
   assertEquals(destination(demoBusiness()), '+17135550111')
   assertEquals(destination(demoBusiness({ emergency_transfer_number: '+17135550999' })), '+17135550999')
+})
+
+Deno.test('uses structured outputs and turns off structuredDataPlan when an output id is given', () => {
+  const payload = buildAssistantPayload(demoBusiness(), { ...options, structuredOutputId: 'so-123' })
+  assertEquals(payload.artifactPlan, { recordingEnabled: true, structuredOutputIds: ['so-123'] })
+  assertEquals(payload.analysisPlan, { structuredDataPlan: { enabled: false } })
+})
+
+Deno.test('keeps the old structuredDataPlan when no output id is set', () => {
+  const payload = buildAssistantPayload(demoBusiness(), options)
+  assertEquals(payload.artifactPlan, { recordingEnabled: true })
+  assertEquals((payload.analysisPlan as { structuredDataPlan: { enabled: boolean } }).structuredDataPlan.enabled, true)
+})
+
+Deno.test('structured output definition extracts with Claude Haiku', () => {
+  const definition = buildStructuredOutputDefinition()
+  assertEquals(definition.name, 'socio_call_extraction')
+  assertEquals(definition.model, { provider: 'anthropic', model: 'claude-haiku-4-5-20251001' })
 })

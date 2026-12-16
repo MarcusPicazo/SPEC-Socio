@@ -85,3 +85,8 @@ export async function createOrUpdatePhoneNumber(args: {
     }),
   })
 }
+
+/** GET /call/{id} — used to pick up structured outputs that finished after the report was sent. */
+export function getCall(callId: string): Promise<Record<string, unknown>> {
+  return vapiFetch<Record<string, unknown>>(`/call/${encodeURIComponent(callId)}`)
+}

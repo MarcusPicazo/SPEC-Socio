@@ -19,7 +19,16 @@
 //   is active (docs.vapi.ai/providers/voice/vapi-voices).
 // - transferCall tool with destinations [{ type: 'number', number, message,
 //   description }] (docs.vapi.ai/tools/transfer-call/setup).
+//
+// Checked again on 2026-12-16 (docs.vapi.ai/assistants/structured-outputs and
+// the Create Structured Output API reference): structured outputs are
+// created once (POST /structured-output, see scripts/vapi-structured-output-setup.ts)
+// and linked with artifactPlan.structuredOutputIds; results arrive in
+// artifact.structuredOutputs. When VAPI_STRUCTURED_OUTPUT_ID is set we use
+// that and turn the deprecated structuredDataPlan off; when it isn't, we keep
+// the old plan so nothing breaks before the setup script has run.
 
+import { CALL_EXTRACTION_OUTPUT_NAME } from './vapi-report.ts'
 import { RECEPTIONIST_PROMPT } from './prompts/receptionist.ts'
 import { fillTemplate } from './template.ts'
 import type { Business, BusinessHours, BusinessService } from './types.ts'
@@ -99,6 +108,22 @@ export interface AssistantOptions {
   model?: string
   voiceProvider?: string
   voiceId?: string
+  /** Vapi structured output id for the call extraction. Unset = old analysisPlan. */
+  structuredOutputId?: string
+}
+
+/**
+ * Body for POST /structured-output. Extraction runs on Claude Haiku (the same
+ * model and cost class as before) instead of Vapi's default GPT-4.1.
+ */
+export function buildStructuredOutputDefinition(): Record<string, unknown> {
+  return {
+    name: CALL_EXTRACTION_OUTPUT_NAME,
+    type: 'ai',
+    description: 'Socio: who called, what they need, how urgent, and whether it was spam.',
+    schema: CALL_EXTRACTION_SCHEMA,
+    model: { provider: 'anthropic', model: DEFAULT_ASSISTANT_MODEL },
+  }
 }
 
 export function formatServices(services: BusinessService[]): string {
@@ -184,13 +209,21 @@ export function buildAssistantPayload(
     },
     transcriber: { provider: 'deepgram', model: 'nova-3', language: 'multi' },
     // SPEC §7: the greeting always says the call may be recorded.
-    artifactPlan: { recordingEnabled: true },
-    analysisPlan: {
-      structuredDataPlan: {
-        enabled: true,
-        schema: CALL_EXTRACTION_SCHEMA,
-      },
-    },
+    ...(options.structuredOutputId
+      ? {
+          artifactPlan: { recordingEnabled: true, structuredOutputIds: [options.structuredOutputId] },
+          // PATCH keeps fields we don't send, so turn the old plan off explicitly.
+          analysisPlan: { structuredDataPlan: { enabled: false } },
+        }
+      : {
+          artifactPlan: { recordingEnabled: true },
+          analysisPlan: {
+            structuredDataPlan: {
+              enabled: true,
+              schema: CALL_EXTRACTION_SCHEMA,
+            },
+          },
+        }),
     server: { url: options.serverUrl, credentialId: options.serverCredentialId },
     serverMessages: ['end-of-call-report'],
   }
