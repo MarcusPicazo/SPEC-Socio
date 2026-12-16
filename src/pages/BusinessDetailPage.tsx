@@ -164,6 +164,19 @@ export function BusinessDetailPage() {
         {!business.twilio_number && (
           <p className="mt-2 text-xs text-gris-texto">Asigna primero un número de Twilio desde Editar.</p>
         )}
+        {business.twilio_number && (
+          <p className="mt-2 text-xs text-gris-texto">
+            Guía de desvío para el dueño:{' '}
+            <a
+              href={`/desvio?n=${encodeURIComponent(business.twilio_number)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-terracota-texto underline"
+            >
+              {`${window.location.origin}/desvio?n=${encodeURIComponent(business.twilio_number)}`}
+            </a>
+          </p>
+        )}
       </Card>
 
       <Card title="Suscripción">

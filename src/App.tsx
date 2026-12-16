@@ -4,6 +4,7 @@ import { RequireOperator } from './components/RequireOperator'
 import { BusinessDetailPage } from './pages/BusinessDetailPage'
 import { BusinessFormPage } from './pages/BusinessFormPage'
 import { BusinessListPage } from './pages/BusinessListPage'
+import { ForwardingGuidePage } from './pages/ForwardingGuidePage'
 import { LoginPage } from './pages/LoginPage'
 import { PublicQuotePage } from './pages/PublicQuotePage'
 
@@ -26,6 +27,7 @@ export function App() {
         <Route path="negocios/:id/editar" element={<BusinessFormPage />} />
       </Route>
       <Route path="/q/:token" element={<PublicQuotePage />} />
+      <Route path="/desvio" element={<ForwardingGuidePage />} />
     </Routes>
   )
 }
