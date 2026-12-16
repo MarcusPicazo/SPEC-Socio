@@ -67,6 +67,8 @@ Deno.serve(async (req: Request) => {
 
   const priceId = Deno.env.get('STRIPE_PRICE_ID')
   const appBaseUrl = Deno.env.get('APP_BASE_URL')
+  // Optional until scripts/stripe-setup.ts has created the overage meter.
+  const overagePriceId = Deno.env.get('STRIPE_OVERAGE_PRICE_ID')
   if (!priceId || !appBaseUrl) {
     return jsonResponse({ error: 'Faltan STRIPE_PRICE_ID o APP_BASE_URL en los secretos de la función.' }, 500)
   }
@@ -93,7 +95,11 @@ Deno.serve(async (req: Request) => {
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer: stripeCustomerId,
-      line_items: [{ price: priceId, quantity: 1 }],
+      // Extra minutes: metered price on the Billing Meter. Metered items go
+      // without quantity (docs.stripe.com/billing/subscriptions/usage-based).
+      line_items: overagePriceId
+        ? [{ price: priceId, quantity: 1 }, { price: overagePriceId }]
+        : [{ price: priceId, quantity: 1 }],
       payment_method_collection: 'always',
       subscription_data: {
         trial_period_days: TRIAL_PERIOD_DAYS,

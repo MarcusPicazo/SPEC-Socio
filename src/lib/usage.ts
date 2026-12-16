@@ -35,6 +35,8 @@ export async function listUsageEventsForBusiness(businessId: string): Promise<Ev
       'usage.alert_failed',
       'usage.record_failed',
       'billing.end_trial_attempt',
+      'billing.overage_reported',
+      'billing.overage_report_failed',
     ])
     .order('created_at', { ascending: false })
     .limit(10)

@@ -38,6 +38,8 @@ export const USAGE_EVENT_LABELS: Record<string, string> = {
   'usage.alert_failed': '❌ No salió el aviso de minutos por WhatsApp (se reintenta en la próxima llamada)',
   'usage.record_failed': '❌ No se pudieron contar los minutos de una llamada',
   'billing.end_trial_attempt': 'Intento de terminar la prueba y cobrar',
+  'billing.overage_reported': 'Minutos extra enviados a Stripe para cobro',
+  'billing.overage_report_failed': '❌ No se pudieron mandar los minutos extra a Stripe (se reintenta en la próxima llamada)',
 }
 
 const dateOnlyFormatter = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium' })

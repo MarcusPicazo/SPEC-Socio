@@ -77,6 +77,7 @@ export interface UsagePeriod {
   alert_80_sent_at: string | null
   alert_100_sent_at: string | null
   alert_200_sent_at: string | null
+  overage_reported_minutes: number
   created_at: string
   updated_at: string
 }

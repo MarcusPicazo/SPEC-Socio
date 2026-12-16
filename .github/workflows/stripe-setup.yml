@@ -45,14 +45,20 @@ jobs:
             exit 1
           fi
           line=$(grep -E '^STRIPE_PRICE_ID=price_[A-Za-z0-9]+$' "$out" | tail -n 1 || true)
+          overage=$(grep -E '^STRIPE_OVERAGE_PRICE_ID=price_[A-Za-z0-9]+$' "$out" | tail -n 1 || true)
           rm -f "$out"
-          if [ -z "$line" ]; then
-            echo "::error title=Sin precio::El script terminó pero no imprimió un STRIPE_PRICE_ID."
+          if [ -z "$line" ] || [ -z "$overage" ]; then
+            echo "::error title=Sin precio::El script terminó pero no imprimió STRIPE_PRICE_ID y STRIPE_OVERAGE_PRICE_ID."
             exit 1
           fi
           echo "$line"
+          echo "$overage"
           {
             echo "## 💳 Copia esto como secreto STRIPE_PRICE_ID"
             echo
             echo "\`${line#STRIPE_PRICE_ID=}\`"
+            echo
+            echo "## ⏱️ Copia esto como secreto STRIPE_OVERAGE_PRICE_ID (minutos extra)"
+            echo
+            echo "\`${overage#STRIPE_OVERAGE_PRICE_ID=}\`"
           } >> "$GITHUB_STEP_SUMMARY"
