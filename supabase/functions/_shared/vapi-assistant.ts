@@ -123,7 +123,7 @@ export function formatHours(hours: BusinessHours): string {
 
 export function buildSystemPrompt(business: Business): string {
   const emergencyInstructions = business.emergency_transfer
-    ? `If this sounds like a real emergency (active flooding, no power during extreme heat, a safety hazard), offer to transfer the call right now to ${business.owner_name}'s cell phone.`
+    ? `If this sounds like a real emergency (active flooding, no power during extreme heat, a safety hazard), offer to transfer the call right now to ${business.owner_name}'s phone.`
     : `This line does not transfer emergency calls. Reassure the caller that ${business.owner_name} will call them back as soon as possible, and make sure the urgency is noted clearly.`
 
   return fillTemplate(RECEPTIONIST_PROMPT, {
@@ -142,6 +142,11 @@ export function buildFirstMessage(businessName: string): string {
   return `Thanks for calling ${businessName}. This is ${businessName}'s virtual assistant, and this call may be recorded. How can I help you today?`
 }
 
+/** Where emergencies go: the dedicated number if set, else the owner's WhatsApp. */
+export function emergencyTransferNumber(business: Pick<Business, 'emergency_transfer_number' | 'owner_whatsapp'>): string {
+  return business.emergency_transfer_number || business.owner_whatsapp
+}
+
 export function buildAssistantPayload(
   business: Business,
   options: AssistantOptions,
@@ -153,7 +158,7 @@ export function buildAssistantPayload(
           destinations: [
             {
               type: 'number',
-              number: business.owner_whatsapp,
+              number: emergencyTransferNumber(business),
               message: 'Connecting you to the owner now, one moment please.',
               description:
                 'Use only for a genuine emergency the caller describes — active flooding, no power during extreme heat, a safety hazard, or similar. Never use it for routine requests or pricing questions.',

@@ -139,7 +139,11 @@ export function BusinessDetailPage() {
             />
           </dd>
           <dt className="text-gris-texto">Transferencia de emergencias</dt>
-          <dd className="text-tinta">{business.emergency_transfer ? 'Sí' : 'No'}</dd>
+          <dd className="text-tinta">
+            {business.emergency_transfer
+              ? `Sí · a ${business.emergency_transfer_number ?? business.owner_whatsapp}`
+              : 'No'}
+          </dd>
         </dl>
       </Card>
 

@@ -55,6 +55,7 @@ export function BusinessFormPage() {
           owner_whatsapp: business.owner_whatsapp,
           twilio_number: business.twilio_number ?? '',
           emergency_transfer: business.emergency_transfer,
+          emergency_transfer_number: business.emergency_transfer_number ?? '',
           services:
             business.services.length > 0
               ? business.services
@@ -234,6 +235,16 @@ export function BusinessFormPage() {
               />
               Transferir emergencias al celular del dueño
             </label>
+            {values.emergency_transfer && (
+              <Input
+                label="Número para emergencias (opcional; si lo dejas vacío se usa el WhatsApp del dueño)"
+                name="emergency_transfer_number"
+                placeholder="+17135550123"
+                value={values.emergency_transfer_number ?? ''}
+                onChange={(e) => setValues((v) => ({ ...v, emergency_transfer_number: e.target.value }))}
+                error={errors.emergency_transfer_number}
+              />
+            )}
           </div>
         </Card>
 

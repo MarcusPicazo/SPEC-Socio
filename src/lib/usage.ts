@@ -32,6 +32,7 @@ export async function listUsageEventsForBusiness(businessId: string): Promise<Ev
       'usage.trial_cap_reached',
       'usage.trial_cap_reminder_sent',
       'usage.trial_double_cap',
+      'usage.alert_failed',
       'usage.record_failed',
       'billing.end_trial_attempt',
     ])

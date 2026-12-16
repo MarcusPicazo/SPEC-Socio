@@ -22,6 +22,7 @@ function demoBusiness(overrides: Partial<Business> = {}): Business {
     hours: { monday: { open: '07:00', close: '18:00' } },
     services: [{ name: 'Roof inspection', price_min: 0, price_max: 150 }],
     emergency_transfer: true,
+    emergency_transfer_number: null,
     subscription_status: 'trialing',
     subscription_status_since: '2026-11-01T00:00:00Z',
     stripe_customer_id: null,
@@ -84,4 +85,13 @@ Deno.test('adds the transferCall tool to the owner only when emergency_transfer 
 Deno.test('only subscribes to end-of-call-report', () => {
   const payload = buildAssistantPayload(demoBusiness(), options)
   assertEquals(payload.serverMessages, ['end-of-call-report'])
+})
+
+Deno.test('transfers emergencies to the dedicated number when set, else to the owner WhatsApp', () => {
+  const destination = (business: Business) => {
+    const tools = (buildAssistantPayload(business, options).model as { tools: Array<{ destinations: Array<{ number: string }> }> }).tools
+    return tools[0].destinations[0].number
+  }
+  assertEquals(destination(demoBusiness()), '+17135550111')
+  assertEquals(destination(demoBusiness({ emergency_transfer_number: '+17135550999' })), '+17135550999')
 })

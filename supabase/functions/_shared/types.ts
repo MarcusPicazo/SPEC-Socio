@@ -50,6 +50,8 @@ export interface Business {
   hours: BusinessHours
   services: BusinessService[]
   emergency_transfer: boolean
+  /** E.164. Null = transfer emergencies to owner_whatsapp. */
+  emergency_transfer_number: string | null
   subscription_status: SubscriptionStatus
   subscription_status_since: string
   stripe_customer_id: string | null

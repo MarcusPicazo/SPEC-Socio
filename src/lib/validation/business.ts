@@ -61,6 +61,12 @@ export const businessFormSchema = z.object({
     .optional()
     .or(z.literal('')),
   emergency_transfer: z.boolean(),
+  emergency_transfer_number: z
+    .string()
+    .trim()
+    .regex(E164_REGEX, 'Formato internacional, ej. +17135550123')
+    .optional()
+    .or(z.literal('')),
   services: z.array(serviceSchema).min(1, 'Agrega al menos un servicio'),
   hours: z.record(dayHoursSchema),
 })
@@ -78,6 +84,7 @@ export function emptyBusinessFormValues(): BusinessFormValues {
     owner_whatsapp: '',
     twilio_number: '',
     emergency_transfer: true,
+    emergency_transfer_number: '',
     services: [{ name: '', price_min: 0, price_max: 0 }],
     hours: Object.fromEntries(DAYS_OF_WEEK.map((d) => [d.key, null])) as BusinessHours,
   }
@@ -93,6 +100,7 @@ export interface BusinessInput {
   owner_whatsapp: string
   twilio_number: string | null
   emergency_transfer: boolean
+  emergency_transfer_number: string | null
   services: BusinessService[]
   hours: BusinessHours
 }
@@ -108,6 +116,7 @@ export function toBusinessInput(values: BusinessFormValues): BusinessInput {
     owner_whatsapp: values.owner_whatsapp,
     twilio_number: values.twilio_number ? values.twilio_number : null,
     emergency_transfer: values.emergency_transfer,
+    emergency_transfer_number: values.emergency_transfer_number ? values.emergency_transfer_number : null,
     services: values.services,
     hours: values.hours,
   }

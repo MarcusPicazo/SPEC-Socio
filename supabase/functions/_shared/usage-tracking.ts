@@ -15,6 +15,7 @@ import {
   alertSentField,
   alertsDue,
   billedMinutes,
+  levelsToReleaseOnFailure,
   buildTrialCapMessage,
   buildUsageAlertMessage,
   ownerAlertLevel,
@@ -52,6 +53,22 @@ async function claimAlert(admin: SupabaseClient, periodId: string, level: UsageA
     .select('id')
   if (error) throw error
   return (data ?? []).length > 0
+}
+
+/** Hands claimed levels back so the next call retries the alert. */
+async function releaseAlerts(admin: SupabaseClient, periodId: string, levels: UsageAlertLevel[]): Promise<void> {
+  if (levels.length === 0) return
+  const reset = Object.fromEntries(levels.map((level) => [alertSentField(level), null]))
+  const { error } = await admin.from('usage_periods').update(reset).eq('id', periodId)
+  if (error) throw error
+}
+
+/** One immediate retry: most WhatsApp failures are a blip (timeout, 5xx). */
+async function sendWithOneRetry(send: () => Promise<SendResult>): Promise<SendResult & { attempts: number }> {
+  const first = await send()
+  if (first.success) return { ...first, attempts: 1 }
+  const second = await send()
+  return { ...second, attempts: 2 }
 }
 
 /** tope_prueba with the "Empezar mi plan hoy" button. Also used for the 24 h reminder. */
@@ -158,19 +175,35 @@ export async function recordCallUsage(admin: SupabaseClient, business: Business,
       .eq('id', business.id)
       .eq('trial_cap_status', 'none')
 
-    const result = await sendTrialCapMessage(admin, business, usedMinutes)
+    const result = await sendWithOneRetry(() => sendTrialCapMessage(admin, business, usedMinutes))
+    if (!result.success) await releaseAlerts(admin, period.id, levelsToReleaseOnFailure(claimed))
     await admin.from('events').insert({
       business_id: business.id,
-      type: 'usage.trial_cap_reached',
-      payload: { ...basePayload, whatsapp_sent: result.success, whatsapp_error: result.error },
+      type: result.success ? 'usage.trial_cap_reached' : 'usage.alert_failed',
+      payload: {
+        ...basePayload,
+        level,
+        whatsapp_sent: result.success,
+        whatsapp_error: result.error,
+        attempts: result.attempts,
+        will_retry_next_call: !result.success,
+      },
     })
     return
   }
 
-  const result = await sendUsageAlert(admin, business, period, level)
+  const result = await sendWithOneRetry(() => sendUsageAlert(admin, business, period, level))
+  if (!result.success) await releaseAlerts(admin, period.id, levelsToReleaseOnFailure(claimed))
   await admin.from('events').insert({
     business_id: business.id,
-    type: 'usage.alert_sent',
-    payload: { ...basePayload, level, whatsapp_sent: result.success, whatsapp_error: result.error },
+    type: result.success ? 'usage.alert_sent' : 'usage.alert_failed',
+    payload: {
+      ...basePayload,
+      level,
+      whatsapp_sent: result.success,
+      whatsapp_error: result.error,
+      attempts: result.attempts,
+      will_retry_next_call: !result.success,
+    },
   })
 }

@@ -71,6 +71,15 @@ export function ownerAlertLevel(claimedLevels: UsageAlertLevel[]): 80 | 100 | nu
   return null
 }
 
+/**
+ * Levels to hand back when the owner's WhatsApp alert could not be sent, so
+ * alertsDue() offers them again on the next call. 200 stays claimed: it is
+ * an operator-only event, already logged, never an owner message.
+ */
+export function levelsToReleaseOnFailure(claimedLevels: UsageAlertLevel[]): UsageAlertLevel[] {
+  return claimedLevels.filter((level) => level !== 200)
+}
+
 export function trialDaysLeft(trialEndsAtIso: string | null, now: number = Date.now()): number | null {
   if (!trialEndsAtIso) return null
   const end = Date.parse(trialEndsAtIso)

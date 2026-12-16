@@ -5,6 +5,7 @@ import {
   buildPlanStartedMessage,
   buildTrialCapMessage,
   buildUsageAlertMessage,
+  levelsToReleaseOnFailure,
   overageMinutes,
   ownerAlertLevel,
   trialDaysLeft,
@@ -141,4 +142,11 @@ Deno.test('buildPlanStartedMessage survives a bad time zone or a missing date', 
   assertStringIncludes(badZone, '21 de diciembre de 2026')
   const noDate = buildPlanStartedMessage({ nextChargeAtIso: null, timeZone: 'America/Chicago' })
   assertStringIncludes(noDate, 'Te avisamos la fecha de tu próximo cobro.')
+})
+
+Deno.test('levelsToReleaseOnFailure hands back owner levels but keeps the operator-only 200', () => {
+  assertEquals(levelsToReleaseOnFailure([80]), [80])
+  assertEquals(levelsToReleaseOnFailure([80, 100]), [80, 100])
+  assertEquals(levelsToReleaseOnFailure([100, 200]), [100])
+  assertEquals(levelsToReleaseOnFailure([200]), [])
 })
