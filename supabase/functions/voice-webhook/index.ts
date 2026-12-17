@@ -20,7 +20,13 @@ import { fillTemplate } from '../_shared/template.ts'
 import type { Business, CallExtraction } from '../_shared/types.ts'
 import { isUniqueViolation } from '../_shared/postgrest-errors.ts'
 import { recordCallUsage } from '../_shared/usage-tracking.ts'
-import { extractCallFields, type ExtractedCallFields } from '../_shared/vapi-report.ts'
+import {
+  CALL_EXTRACTION_OUTPUT_NAME,
+  extractCallFields,
+  pickStructuredOutput,
+  type ExtractedCallFields,
+} from '../_shared/vapi-report.ts'
+import { getCall } from '../_shared/vapi.ts'
 import { sendTemplateOrFreeText } from '../_shared/whatsapp.ts'
 import { NUEVA_LLAMADA_TEMPLATE, TEMPLATE_LANGUAGE } from '../_shared/whatsapp-templates.ts'
 
@@ -61,6 +67,11 @@ function verifySecret(req: Request): boolean {
   }
 
   return req.headers.get('x-vapi-secret') === expected
+}
+
+function asArtifactOutputs(call: Record<string, unknown>): unknown {
+  const artifact = call.artifact
+  return artifact && typeof artifact === 'object' ? (artifact as Record<string, unknown>).structuredOutputs : null
 }
 
 async function findBusiness(
@@ -294,7 +305,23 @@ Deno.serve(async (req: Request) => {
     })
   }
 
-  const extraction = normalizeCallExtraction(fields.structuredData)
+  // Structured outputs run after the call; Vapi can send the report before
+  // they finish. One lookup of the call picks them up; if that fails too, the
+  // call is still saved with what we have (normalizeCallExtraction defaults).
+  let structuredData = fields.structuredData
+  if (structuredData == null && Deno.env.get('VAPI_STRUCTURED_OUTPUT_ID')) {
+    try {
+      const call = await getCall(fields.callId)
+      structuredData = pickStructuredOutput(asArtifactOutputs(call), CALL_EXTRACTION_OUTPUT_NAME)
+    } catch (error) {
+      await admin.from('events').insert({
+        business_id: business.id,
+        type: 'call.structured_output_fetch_failed',
+        payload: { call_id: fields.callId, error: error instanceof Error ? error.message : String(error) },
+      })
+    }
+  }
+  const extraction = normalizeCallExtraction(structuredData)
 
   // Claim the call row FIRST, with a plain insert — two concurrent
   // deliveries of the same provider_call_id (Vapi can redeliver) could

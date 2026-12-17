@@ -1,0 +1,56 @@
+# Crea (o reutiliza) la extracción de datos de Vapi ("structured output") con
+# scripts/vapi-structured-output-setup.ts e imprime SOLO el
+# VAPI_STRUCTURED_OUTPUT_ID. Es idempotente: correrlo dos veces no duplica nada.
+name: Configurar Vapi (extracción)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar el secreto
+        env:
+          VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
+        run: |
+          if [ -z "${VAPI_API_KEY:-}" ]; then
+            echo "::error title=Falta VAPI_API_KEY::Agrega el secreto VAPI_API_KEY en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Crear o reutilizar la extracción
+        env:
+          VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/vapi-setup.log"
+          if ! deno run --node-modules-dir=none --allow-net --allow-env --allow-read scripts/vapi-structured-output-setup.ts > "$out" 2>&1; then
+            echo "::error title=Vapi falló::No se pudo crear la extracción. Revisa que VAPI_API_KEY sea la llave privada."
+            tail -n 1 "$out"
+            rm -f "$out"
+            exit 1
+          fi
+          line=$(grep -E '^VAPI_STRUCTURED_OUTPUT_ID=[A-Za-z0-9-]+$' "$out" | tail -n 1 || true)
+          rm -f "$out"
+          if [ -z "$line" ]; then
+            echo "::error title=Sin id::El script terminó pero no imprimió VAPI_STRUCTURED_OUTPUT_ID."
+            exit 1
+          fi
+          echo "$line"
+          {
+            echo "## 🧠 Copia esto como secreto VAPI_STRUCTURED_OUTPUT_ID"
+            echo
+            echo "\`${line#VAPI_STRUCTURED_OUTPUT_ID=}\`"
+            echo
+            echo "Después corre **Desplegar Supabase** y presiona **Reactivar línea** en cada negocio de /admin."
+          } >> "$GITHUB_STEP_SUMMARY"

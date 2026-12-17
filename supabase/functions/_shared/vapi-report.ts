@@ -43,6 +43,22 @@ export function computeDurationSeconds(
   return Math.round((end - start) / 1000)
 }
 
+/**
+ * Structured outputs (the replacement for analysisPlan.structuredDataPlan)
+ * arrive as artifact.structuredOutputs, keyed by output id, each
+ * { name, result }; result null = extraction failed
+ * (docs.vapi.ai/assistants/structured-outputs, checked 2026-12-16).
+ * Prefers the one named CALL_EXTRACTION_OUTPUT_NAME, else the first with a result.
+ */
+export function pickStructuredOutput(structuredOutputs: unknown, preferredName: string): unknown {
+  const entries = Object.values(asRecord(structuredOutputs)).map(asRecord)
+  const named = entries.find((entry) => entry.name === preferredName && entry.result != null)
+  if (named) return named.result
+  return entries.find((entry) => entry.result != null)?.result ?? null
+}
+
+export const CALL_EXTRACTION_OUTPUT_NAME = 'socio_call_extraction'
+
 export function extractCallFields(message: Record<string, unknown>): ExtractedCallFields {
   const call = asRecord(message.call)
   const artifact = asRecord(message.artifact)
@@ -52,6 +68,7 @@ export function extractCallFields(message: Record<string, unknown>): ExtractedCa
   const customer = asRecord(call.customer)
   const topCustomer = asRecord(message.customer)
   const callAnalysis = asRecord(call.analysis)
+  const callArtifact = asRecord(call.artifact)
   const topAnalysis = asRecord(message.analysis)
 
   const startedAt = asString(call.startedAt) ?? asString(message.startedAt)
@@ -71,7 +88,12 @@ export function extractCallFields(message: Record<string, unknown>): ExtractedCa
     startedAt,
     endedAt,
     durationSec: computeDurationSeconds(startedAt, endedAt),
-    structuredData: topAnalysis.structuredData ?? callAnalysis.structuredData ?? null,
+    structuredData:
+      pickStructuredOutput(artifact.structuredOutputs, CALL_EXTRACTION_OUTPUT_NAME) ??
+      pickStructuredOutput(callArtifact.structuredOutputs, CALL_EXTRACTION_OUTPUT_NAME) ??
+      topAnalysis.structuredData ??
+      callAnalysis.structuredData ??
+      null,
     endedReason: asString(message.endedReason),
   }
 }

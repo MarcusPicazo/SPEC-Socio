@@ -5,7 +5,8 @@
 // - Trial: 14 days, capped at 150 minutes, counted from the day the
 //   business was set up.
 // - Paid: $199 USD/month, 500 minutes included per billing cycle, each
-//   extra minute $0.25 USD (counted now, charged in a later task).
+//   extra minute $0.25 USD, charged through a Stripe Billing Meter
+//   (usage-tracking.ts reports the new extra minutes after each call).
 // - Minutes = exact seconds summed over the whole cycle, rounded UP once
 //   (never per call). Spam calls count too — Vapi bills them.
 // - Nothing ever cuts the line automatically.
@@ -25,6 +26,23 @@ export function billedMinutes(usedSeconds: number): number {
 
 export function overageMinutes(usedSeconds: number, includedMinutes: number): number {
   return Math.max(0, billedMinutes(usedSeconds) - includedMinutes)
+}
+
+/** Stripe Billing Meter event name (scripts/stripe-setup.ts creates the meter). */
+export const OVERAGE_METER_EVENT_NAME = 'socio_overage_minutes'
+
+/**
+ * Extra minutes not yet sent to Stripe. Overage only grows inside a cycle
+ * (seconds only add up), so the new total minus what was already reported
+ * is exactly what to bill now.
+ */
+export function overageToReport(usedSeconds: number, includedMinutes: number, alreadyReported: number): number {
+  return Math.max(0, overageMinutes(usedSeconds, includedMinutes) - Math.max(0, alreadyReported))
+}
+
+/** Same cycle + same running total = same identifier, so Stripe drops a repeat. */
+export function overageMeterEventIdentifier(periodId: string, reportedTotal: number): string {
+  return `overage:${periodId}:${reportedTotal}`
 }
 
 function thresholdMinutes(level: UsageAlertLevel, includedMinutes: number): number {
@@ -69,6 +87,15 @@ export function ownerAlertLevel(claimedLevels: UsageAlertLevel[]): 80 | 100 | nu
   if (claimedLevels.includes(100)) return 100
   if (claimedLevels.includes(80)) return 80
   return null
+}
+
+/**
+ * Levels to hand back when the owner's WhatsApp alert could not be sent, so
+ * alertsDue() offers them again on the next call. 200 stays claimed: it is
+ * an operator-only event, already logged, never an owner message.
+ */
+export function levelsToReleaseOnFailure(claimedLevels: UsageAlertLevel[]): UsageAlertLevel[] {
+  return claimedLevels.filter((level) => level !== 200)
 }
 
 export function trialDaysLeft(trialEndsAtIso: string | null, now: number = Date.now()): number | null {

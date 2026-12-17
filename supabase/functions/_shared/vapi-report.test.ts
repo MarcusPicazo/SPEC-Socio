@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1'
-import { computeDurationSeconds, extractCallFields } from './vapi-report.ts'
+import { CALL_EXTRACTION_OUTPUT_NAME, computeDurationSeconds, extractCallFields, pickStructuredOutput } from './vapi-report.ts'
 
 Deno.test('extracts every field from a fully-populated phone-call payload', () => {
   const message = {
@@ -122,4 +122,32 @@ Deno.test('reads the documented end-of-call-report shape (top-level analysis, cu
   assertEquals(result.structuredData, { caller_name: 'Sarah', is_spam: false })
   assertEquals(result.recordingUrl, 'https://example.com/stereo.wav')
   assertEquals(result.endedReason, 'customer-ended-call')
+})
+
+Deno.test('prefers structured outputs over the deprecated analysis.structuredData', () => {
+  const result = extractCallFields({
+    call: { id: 'c1' },
+    artifact: {
+      structuredOutputs: {
+        'so-other': { name: 'something_else', result: { foo: 1 } },
+        'so-1': { name: CALL_EXTRACTION_OUTPUT_NAME, result: { caller_name: 'Ana', is_spam: false } },
+      },
+    },
+    analysis: { structuredData: { caller_name: 'Old', is_spam: false } },
+  })
+  assertEquals(result.structuredData, { caller_name: 'Ana', is_spam: false })
+})
+
+Deno.test('falls back to analysis.structuredData when the structured output failed', () => {
+  const result = extractCallFields({
+    call: { id: 'c1' },
+    artifact: { structuredOutputs: { 'so-1': { name: CALL_EXTRACTION_OUTPUT_NAME, result: null } } },
+    analysis: { structuredData: { is_spam: true } },
+  })
+  assertEquals(result.structuredData, { is_spam: true })
+})
+
+Deno.test('pickStructuredOutput returns null for missing or empty outputs', () => {
+  assertEquals(pickStructuredOutput(undefined, CALL_EXTRACTION_OUTPUT_NAME), null)
+  assertEquals(pickStructuredOutput({}, CALL_EXTRACTION_OUTPUT_NAME), null)
 })

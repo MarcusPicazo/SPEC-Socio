@@ -19,7 +19,16 @@
 //   is active (docs.vapi.ai/providers/voice/vapi-voices).
 // - transferCall tool with destinations [{ type: 'number', number, message,
 //   description }] (docs.vapi.ai/tools/transfer-call/setup).
+//
+// Checked again on 2026-12-16 (docs.vapi.ai/assistants/structured-outputs and
+// the Create Structured Output API reference): structured outputs are
+// created once (POST /structured-output, see scripts/vapi-structured-output-setup.ts)
+// and linked with artifactPlan.structuredOutputIds; results arrive in
+// artifact.structuredOutputs. When VAPI_STRUCTURED_OUTPUT_ID is set we use
+// that and turn the deprecated structuredDataPlan off; when it isn't, we keep
+// the old plan so nothing breaks before the setup script has run.
 
+import { CALL_EXTRACTION_OUTPUT_NAME } from './vapi-report.ts'
 import { RECEPTIONIST_PROMPT } from './prompts/receptionist.ts'
 import { fillTemplate } from './template.ts'
 import type { Business, BusinessHours, BusinessService } from './types.ts'
@@ -99,6 +108,22 @@ export interface AssistantOptions {
   model?: string
   voiceProvider?: string
   voiceId?: string
+  /** Vapi structured output id for the call extraction. Unset = old analysisPlan. */
+  structuredOutputId?: string
+}
+
+/**
+ * Body for POST /structured-output. Extraction runs on Claude Haiku (the same
+ * model and cost class as before) instead of Vapi's default GPT-4.1.
+ */
+export function buildStructuredOutputDefinition(): Record<string, unknown> {
+  return {
+    name: CALL_EXTRACTION_OUTPUT_NAME,
+    type: 'ai',
+    description: 'Socio: who called, what they need, how urgent, and whether it was spam.',
+    schema: CALL_EXTRACTION_SCHEMA,
+    model: { provider: 'anthropic', model: DEFAULT_ASSISTANT_MODEL },
+  }
 }
 
 export function formatServices(services: BusinessService[]): string {
@@ -123,7 +148,7 @@ export function formatHours(hours: BusinessHours): string {
 
 export function buildSystemPrompt(business: Business): string {
   const emergencyInstructions = business.emergency_transfer
-    ? `If this sounds like a real emergency (active flooding, no power during extreme heat, a safety hazard), offer to transfer the call right now to ${business.owner_name}'s cell phone.`
+    ? `If this sounds like a real emergency (active flooding, no power during extreme heat, a safety hazard), offer to transfer the call right now to ${business.owner_name}'s phone.`
     : `This line does not transfer emergency calls. Reassure the caller that ${business.owner_name} will call them back as soon as possible, and make sure the urgency is noted clearly.`
 
   return fillTemplate(RECEPTIONIST_PROMPT, {
@@ -142,6 +167,11 @@ export function buildFirstMessage(businessName: string): string {
   return `Thanks for calling ${businessName}. This is ${businessName}'s virtual assistant, and this call may be recorded. How can I help you today?`
 }
 
+/** Where emergencies go: the dedicated number if set, else the owner's WhatsApp. */
+export function emergencyTransferNumber(business: Pick<Business, 'emergency_transfer_number' | 'owner_whatsapp'>): string {
+  return business.emergency_transfer_number || business.owner_whatsapp
+}
+
 export function buildAssistantPayload(
   business: Business,
   options: AssistantOptions,
@@ -153,7 +183,7 @@ export function buildAssistantPayload(
           destinations: [
             {
               type: 'number',
-              number: business.owner_whatsapp,
+              number: emergencyTransferNumber(business),
               message: 'Connecting you to the owner now, one moment please.',
               description:
                 'Use only for a genuine emergency the caller describes — active flooding, no power during extreme heat, a safety hazard, or similar. Never use it for routine requests or pricing questions.',
@@ -179,13 +209,21 @@ export function buildAssistantPayload(
     },
     transcriber: { provider: 'deepgram', model: 'nova-3', language: 'multi' },
     // SPEC §7: the greeting always says the call may be recorded.
-    artifactPlan: { recordingEnabled: true },
-    analysisPlan: {
-      structuredDataPlan: {
-        enabled: true,
-        schema: CALL_EXTRACTION_SCHEMA,
-      },
-    },
+    ...(options.structuredOutputId
+      ? {
+          artifactPlan: { recordingEnabled: true, structuredOutputIds: [options.structuredOutputId] },
+          // PATCH keeps fields we don't send, so turn the old plan off explicitly.
+          analysisPlan: { structuredDataPlan: { enabled: false } },
+        }
+      : {
+          artifactPlan: { recordingEnabled: true },
+          analysisPlan: {
+            structuredDataPlan: {
+              enabled: true,
+              schema: CALL_EXTRACTION_SCHEMA,
+            },
+          },
+        }),
     server: { url: options.serverUrl, credentialId: options.serverCredentialId },
     serverMessages: ['end-of-call-report'],
   }

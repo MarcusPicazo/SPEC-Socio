@@ -15,12 +15,17 @@ import {
   alertSentField,
   alertsDue,
   billedMinutes,
+  levelsToReleaseOnFailure,
+  OVERAGE_METER_EVENT_NAME,
+  overageMeterEventIdentifier,
+  overageToReport,
   buildTrialCapMessage,
   buildUsageAlertMessage,
   ownerAlertLevel,
   START_PLAN_BUTTON_PREFIX,
   START_PLAN_BUTTON_TITLE,
 } from './usage.ts'
+import { createStripeClient } from './stripe.ts'
 import { sendTemplateOrFreeText, type SendResult } from './whatsapp.ts'
 import { AVISO_MINUTOS_TEMPLATE, TEMPLATE_LANGUAGE, TOPE_PRUEBA_TEMPLATE } from './whatsapp-templates.ts'
 
@@ -35,6 +40,7 @@ const usagePeriodSchema = z.object({
   alert_80_sent_at: z.string().nullable(),
   alert_100_sent_at: z.string().nullable(),
   alert_200_sent_at: z.string().nullable(),
+  overage_reported_minutes: z.number().int().nonnegative().default(0),
   created_at: z.string(),
   updated_at: z.string(),
 })
@@ -52,6 +58,22 @@ async function claimAlert(admin: SupabaseClient, periodId: string, level: UsageA
     .select('id')
   if (error) throw error
   return (data ?? []).length > 0
+}
+
+/** Hands claimed levels back so the next call retries the alert. */
+async function releaseAlerts(admin: SupabaseClient, periodId: string, levels: UsageAlertLevel[]): Promise<void> {
+  if (levels.length === 0) return
+  const reset = Object.fromEntries(levels.map((level) => [alertSentField(level), null]))
+  const { error } = await admin.from('usage_periods').update(reset).eq('id', periodId)
+  if (error) throw error
+}
+
+/** One immediate retry: most WhatsApp failures are a blip (timeout, 5xx). */
+async function sendWithOneRetry(send: () => Promise<SendResult>): Promise<SendResult & { attempts: number }> {
+  const first = await send()
+  if (first.success) return { ...first, attempts: 1 }
+  const second = await send()
+  return { ...second, attempts: 2 }
 }
 
 /** tope_prueba with the "Empezar mi plan hoy" button. Also used for the 24 h reminder. */
@@ -101,6 +123,61 @@ async function sendUsageAlert(
   })
 }
 
+/**
+ * Sends the cycle's new extra minutes to Stripe's meter. Only for a paid
+ * cycle of a business with a Stripe customer. The reported counter moves
+ * first, conditionally on its old value, so two deliveries can't both claim
+ * the same minutes; if Stripe then fails, the counter goes back and the next
+ * call reports them. Never throws — billing trouble must not break the call
+ * webhook; it's logged to events instead.
+ */
+async function reportOverage(admin: SupabaseClient, business: Business, period: UsagePeriod): Promise<void> {
+  if (period.kind !== 'paid' || !business.stripe_customer_id) return
+  const delta = overageToReport(period.used_seconds, period.included_minutes, period.overage_reported_minutes)
+  if (delta <= 0) return
+
+  const previous = period.overage_reported_minutes
+  const next = previous + delta
+  const { data: claimed, error: claimError } = await admin
+    .from('usage_periods')
+    .update({ overage_reported_minutes: next })
+    .eq('id', period.id)
+    .eq('overage_reported_minutes', previous)
+    .select('id')
+  if (claimError || (claimed ?? []).length === 0) return // another delivery got there first
+
+  const identifier = overageMeterEventIdentifier(period.id, next)
+  try {
+    const stripe = createStripeClient()
+    await stripe.billing.meterEvents.create({
+      event_name: OVERAGE_METER_EVENT_NAME,
+      identifier,
+      payload: { stripe_customer_id: business.stripe_customer_id, value: String(delta) },
+    })
+    await admin.from('events').insert({
+      business_id: business.id,
+      type: 'billing.overage_reported',
+      payload: { period_id: period.id, minutes: delta, reported_total: next, identifier },
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    // Stripe already has this identifier: it counted — keep the counter.
+    const duplicate = /duplicate/i.test(message)
+    if (!duplicate) {
+      await admin
+        .from('usage_periods')
+        .update({ overage_reported_minutes: previous })
+        .eq('id', period.id)
+        .eq('overage_reported_minutes', next)
+    }
+    await admin.from('events').insert({
+      business_id: business.id,
+      type: duplicate ? 'billing.overage_reported' : 'billing.overage_report_failed',
+      payload: { period_id: period.id, minutes: delta, reported_total: next, identifier, error: message },
+    })
+  }
+}
+
 export async function recordCallUsage(admin: SupabaseClient, business: Business, callRowId: string): Promise<void> {
   const { data, error } = await admin.rpc('record_call_usage', { p_call_id: callRowId })
   if (error) throw error
@@ -124,6 +201,8 @@ export async function recordCallUsage(admin: SupabaseClient, business: Business,
       },
     })
   }
+
+  await reportOverage(admin, business, period)
 
   const claimed: UsageAlertLevel[] = []
   for (const level of alertsDue(period)) {
@@ -158,19 +237,35 @@ export async function recordCallUsage(admin: SupabaseClient, business: Business,
       .eq('id', business.id)
       .eq('trial_cap_status', 'none')
 
-    const result = await sendTrialCapMessage(admin, business, usedMinutes)
+    const result = await sendWithOneRetry(() => sendTrialCapMessage(admin, business, usedMinutes))
+    if (!result.success) await releaseAlerts(admin, period.id, levelsToReleaseOnFailure(claimed))
     await admin.from('events').insert({
       business_id: business.id,
-      type: 'usage.trial_cap_reached',
-      payload: { ...basePayload, whatsapp_sent: result.success, whatsapp_error: result.error },
+      type: result.success ? 'usage.trial_cap_reached' : 'usage.alert_failed',
+      payload: {
+        ...basePayload,
+        level,
+        whatsapp_sent: result.success,
+        whatsapp_error: result.error,
+        attempts: result.attempts,
+        will_retry_next_call: !result.success,
+      },
     })
     return
   }
 
-  const result = await sendUsageAlert(admin, business, period, level)
+  const result = await sendWithOneRetry(() => sendUsageAlert(admin, business, period, level))
+  if (!result.success) await releaseAlerts(admin, period.id, levelsToReleaseOnFailure(claimed))
   await admin.from('events').insert({
     business_id: business.id,
-    type: 'usage.alert_sent',
-    payload: { ...basePayload, level, whatsapp_sent: result.success, whatsapp_error: result.error },
+    type: result.success ? 'usage.alert_sent' : 'usage.alert_failed',
+    payload: {
+      ...basePayload,
+      level,
+      whatsapp_sent: result.success,
+      whatsapp_error: result.error,
+      attempts: result.attempts,
+      will_retry_next_call: !result.success,
+    },
   })
 }

@@ -90,6 +90,7 @@ Deno.serve(async (req: Request) => {
       model: Deno.env.get('VAPI_ASSISTANT_MODEL'),
       voiceProvider: Deno.env.get('VAPI_VOICE_PROVIDER'),
       voiceId: Deno.env.get('VAPI_VOICE_ID'),
+      structuredOutputId: Deno.env.get('VAPI_STRUCTURED_OUTPUT_ID') || undefined,
     })
 
     const assistant = await createOrUpdateAssistant(

@@ -5,7 +5,10 @@ import {
   buildPlanStartedMessage,
   buildTrialCapMessage,
   buildUsageAlertMessage,
+  levelsToReleaseOnFailure,
+  overageMeterEventIdentifier,
   overageMinutes,
+  overageToReport,
   ownerAlertLevel,
   trialDaysLeft,
 } from './usage.ts'
@@ -23,6 +26,7 @@ function period(overrides: Partial<UsagePeriod>): UsagePeriod {
     alert_80_sent_at: null,
     alert_100_sent_at: null,
     alert_200_sent_at: null,
+    overage_reported_minutes: 0,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
     ...overrides,
@@ -141,4 +145,24 @@ Deno.test('buildPlanStartedMessage survives a bad time zone or a missing date', 
   assertStringIncludes(badZone, '21 de diciembre de 2026')
   const noDate = buildPlanStartedMessage({ nextChargeAtIso: null, timeZone: 'America/Chicago' })
   assertStringIncludes(noDate, 'Te avisamos la fecha de tu próximo cobro.')
+})
+
+Deno.test('levelsToReleaseOnFailure hands back owner levels but keeps the operator-only 200', () => {
+  assertEquals(levelsToReleaseOnFailure([80]), [80])
+  assertEquals(levelsToReleaseOnFailure([80, 100]), [80, 100])
+  assertEquals(levelsToReleaseOnFailure([100, 200]), [100])
+  assertEquals(levelsToReleaseOnFailure([200]), [])
+})
+
+Deno.test('overageToReport bills only the extra minutes not sent yet', () => {
+  assertEquals(overageToReport(400 * 60, 500, 0), 0)
+  assertEquals(overageToReport(512 * 60, 500, 0), 12)
+  assertEquals(overageToReport(512 * 60, 500, 12), 0)
+  assertEquals(overageToReport(520 * 60 + 1, 500, 12), 9)
+  assertEquals(overageToReport(510 * 60, 500, 15), 0)
+})
+
+Deno.test('overageMeterEventIdentifier is stable per cycle and running total', () => {
+  assertEquals(overageMeterEventIdentifier('p1', 12), 'overage:p1:12')
+  assertEquals(overageMeterEventIdentifier('p1', 12), overageMeterEventIdentifier('p1', 12))
 })

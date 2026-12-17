@@ -139,7 +139,11 @@ export function BusinessDetailPage() {
             />
           </dd>
           <dt className="text-gris-texto">Transferencia de emergencias</dt>
-          <dd className="text-tinta">{business.emergency_transfer ? 'Sí' : 'No'}</dd>
+          <dd className="text-tinta">
+            {business.emergency_transfer
+              ? `Sí · a ${business.emergency_transfer_number ?? business.owner_whatsapp}`
+              : 'No'}
+          </dd>
         </dl>
       </Card>
 
@@ -159,6 +163,19 @@ export function BusinessDetailPage() {
         </Button>
         {!business.twilio_number && (
           <p className="mt-2 text-xs text-gris-texto">Asigna primero un número de Twilio desde Editar.</p>
+        )}
+        {business.twilio_number && (
+          <p className="mt-2 text-xs text-gris-texto">
+            Guía de desvío para el dueño:{' '}
+            <a
+              href={`/desvio?n=${encodeURIComponent(business.twilio_number)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-terracota-texto underline"
+            >
+              {`${window.location.origin}/desvio?n=${encodeURIComponent(business.twilio_number)}`}
+            </a>
+          </p>
         )}
       </Card>
 
